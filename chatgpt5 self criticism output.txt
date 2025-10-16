@@ -1,0 +1,120 @@
+Here’s a focused, no-nonsense critique of the demo—what’s solid, what’s risky, and the quickest upgrades to make it scientifically credible.
+
+Concept & framing
+
+Good: Central finite-difference columns (±ε along each axis) are the simplest direct route to the steady-state LRM  for Lorenz-63 under DC forcings.
+
+Fix a wording slip: In the paper’s abstract,  is a matrix entry (a negative diagonal element). It’s not “a negative eigenvalue” per se. Your code prints eigenvalues (good!), but your notes conflate the two. Tweak the comment to: “the  diagonal entry is negative;  may also have negative eigenvalues.”
+
+Statistical estimation (the big one)
+
+Single long mean is fragile. Chaotic variability leaks into your central difference . With one trajectory per column, sampling error can dominate, especially for the tiny -response.
+
+Actionable upgrade (minimal code):
+
+1. Ensemble over initial conditions: draw  initial states from a long unforced run, then compute paired ±ε means from each seed; average the  column estimates.
+
+
+2. Paired/antithetic design: always evaluate +ε and −ε from the same initial state to cancel a lot of chaos-induced noise (you already do this implicitly—keep it).
+
+
+3. Batch-means CIs: during each averaging window, split into  blocks, compute block means, then use the sample variance across blocks for standard errors on each . Report .
+
+
+4. ε-robustness check: run with . If  is linear, columns should be stable across ε (within CI). If not, shrink ε or extend averaging.
+
+
+
+
+Time-averaging & autocorrelation
+
+Spin-up/mean lengths: Your defaults (t_spin=200, t_mean=800) are okay but may be marginal for accurate small entries like .
+
+Actionable upgrade: Estimate the integrated autocorrelation time  of each component over the mean window. Use  to justify CIs and decide if you need a longer run or more seeds.
+
+
+Numerics & integration
+
+RK4 @ dt=0.01 is fine for L63, but:
+
+Add a time-step convergence switch (e.g., run dt and dt/2 on a short test and compare mean differences).
+
+Consider a fixed-step Dormand–Prince (RK5) or just keep RK4 but expose --dt_list.
+
+
+Determinism: You jitter the initial state—great. Also set np.random.seed once (you do) and print it in the header for reproducibility.
+
+Performance: If you later add ensembles, consider a small numba JIT on the RHS/stepper. For now, keep it simple.
+
+
+Validation & diagnostics (add these prints)
+
+Running-mean convergence: print (or optionally save) the running mean for each forced case to verify steady state is reached (flat tail).
+
+Linearity test: after estimating , test a second small forcing vector  and compare the predicted  to a direct simulation mean. Report the relative error.
+
+Symmetry sanity: because of the L63 structure, you’ll typically see strong cross-responses (e.g., , ). A quick check helps catch coding slips.
+
+
+Reporting & interpretation
+
+Separate “diagonal sign” from “eigenvalues.” Print:
+
+the full ,
+
+diagonal entries with signs,
+
+eigenvalues,
+
+per-entry standard errors (via batch means) once added.
+
+
+Compare across ε: A small table like:
+
+eps   Lzz (±SE)   λ_min(L)
+0.25  ...         ...
+0.50  ...         ...
+1.00  ...         ...
+
+lets you show robustness of the negative  claim.
+
+
+UX & CLI polish
+
+Add --ensembles K, --blocks B, --eps_list ..., --save_csv path, --check_linearity.
+
+Print a compact header: parameters, seed, dt, t_spin, t_mean, K, B.
+
+Optional: output L.csv and a diagnostics.json with CIs and test errors.
+
+
+Stretch goals (optional but valuable)
+
+Random-forcing regression: draw many small random forcings , simulate means, and solve  in least-squares (with ridge if noisy). This often outperforms 3-column finite differences for small entries.
+
+FDT benchmark: implement a fluctuation–dissipation (Green–Kubo) estimate from the unforced system and compare to your direct . It’s an excellent cross-check.
+
+
+
+---
+
+Minimal patch set to make it “paper-grade”
+
+1. Add --ensembles K and loop seeds → average columns.
+
+
+2. Add block means over the averaging window and print ±2·SE per .
+
+
+3. Add --eps_list and re-run columns across ε, then print a stability table.
+
+
+4. Fix the comment about  (diagonal entry vs eigenvalue).
+
+
+5. Add a linearity check with one extra random small  and report relative error.
+
+
+
+If you want, I can drop in a compact code diff that implements 1–3 without changing your overall structure.
+
